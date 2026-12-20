@@ -1,0 +1,64 @@
+name: Rapihin file nyasar di stock
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pindahin ke struktur yang bener
+        run: |
+          set -euo pipefail
+          echo ">> SEBELUM:"; find stock -maxdepth 3 | sort
+
+          # folder yang nyasar di stock/ -> pindah ke root (digabung kalau udah ada)
+          for d in device scripts; do
+            if [ -d "stock/$d" ]; then
+              mkdir -p "$d"
+              cp -a "stock/$d/." "$d/"
+              rm -rf "stock/$d"
+              echo ">> stock/$d -> $d"
+            fi
+          done
+
+          # .gitignore nyasar
+          if [ -f stock/.gitignore ]; then
+            mv -f stock/.gitignore .gitignore
+            echo ">> stock/.gitignore -> .gitignore"
+          fi
+
+          # stock/stock -> digabung ke stock/ (file yang udah ada nggak ditimpa)
+          if [ -d stock/stock ]; then
+            cp -an stock/stock/. stock/
+            rm -rf stock/stock
+            echo ">> stock/stock digabung ke stock"
+          fi
+
+          # hash lama dari run sebelumnya
+          rm -f stock/SHA256SUMS_tvzip.txt
+
+          echo; echo ">> SESUDAH:"
+          find . -path ./.git -prune -o -type f -printf '%s\t%p\n' | sort -k2
+          if [ -f stock/recovery.img ]; then
+            echo; sha256sum stock/recovery.img
+          else
+            echo "::warning::stock/recovery.img belum ada"
+          fi
+
+      - name: Commit + push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nggak ada perubahan."
+          else
+            git commit -m "rapihin file nyasar dari stock/ ($(TZ=Asia/Jakarta date +%d%m%Y_%H%M) WIB)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
