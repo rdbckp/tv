@@ -1,0 +1,16 @@
+# TWRP fstab X9mini. Disesuaikan dengan etc/recovery.fstab + fstab.amlogic dari recovery stock (TERBUKTI, stock_info 20-12-2026).
+# TERBUKTI: node /dev/block/<nama>, system/cache/data = ext4, /data stock pakai encryptable=footer.
+# DUGAAN: SD card = /dev/block/mmcblk1p1, flashdisk = /dev/block/sda1.
+
+/boot        emmc  /dev/block/boot        flags=display="Boot";backup=1;flashimg=1
+/recovery    emmc  /dev/block/recovery    flags=display="Recovery";backup=1;flashimg=1
+/bootloader  emmc  /dev/block/bootloader  flags=display="Bootloader";backup=1;flashimg=1
+/logo        emmc  /dev/block/logo        flags=display="Logo";backup=1;flashimg=1
+/misc        emmc  /dev/block/misc        flags=display="Misc"
+
+/system      ext4  /dev/block/system      flags=display="System";backup=1;wipeingui
+/data        ext4  /dev/block/data        flags=display="Data";wipeingui;wipeduringfactoryreset
+/cache       ext4  /dev/block/cache       flags=display="Cache";wipeingui;wipeduringfactoryreset
+
+/external_sd auto  /dev/block/mmcblk1p1  /dev/block/mmcblk1  flags=display="SD Card";storage;wipeingui;removable
+/usb_otg     auto  /dev/block/sda1  /dev/block/sda  flags=display="USB OTG";storage;wipeingui;removable
