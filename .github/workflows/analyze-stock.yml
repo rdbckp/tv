@@ -1,0 +1,31 @@
+name: Analyze stock recovery
+
+on:
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek stock/recovery.img
+        run: |
+          test -s stock/recovery.img || { echo "::error::stock/recovery.img belum ada (lihat stock/README.txt)"; exit 1; }
+          ls -l stock/recovery.img
+
+      - name: Siapin magiskboot
+        run: bash scripts/get_magiskboot.sh "$PWD/tools"
+
+      - name: Bongkar + laporan
+        run: |
+          mkdir -p work
+          MAGISKBOOT="$PWD/tools/magiskboot" bash scripts/analyze_stock.sh stock/recovery.img work
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          head -n 200 work/stock_info.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock_info
+          path: work/stock_info.txt
