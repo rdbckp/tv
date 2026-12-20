@@ -1,0 +1,91 @@
+name: Extract tv.zip ke repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: "Path zip di repo"
+        required: true
+        default: "tv.zip"
+      target_dir:
+        description: "Folder tujuan hasil ekstrak"
+        required: true
+        default: "stock"
+      strip_top_folder:
+        description: "Buang folder pembungkus kalau isi zip cuma 1 folder"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-22.04
+    env:
+      ZIP_PATH: ${{ inputs.zip_path }}
+      TARGET_DIR: ${{ inputs.target_dir }}
+      STRIP: ${{ inputs.strip_top_folder }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ekstrak ke target_dir
+        run: |
+          set -euo pipefail
+          [ -s "$ZIP_PATH" ] || { echo "::error::$ZIP_PATH nggak ada di repo"; exit 1; }
+          case "$TARGET_DIR" in /*|*..*|.git*) echo "::error::target_dir nggak valid: $TARGET_DIR"; exit 1;; esac
+
+          TMP="$(mktemp -d)"
+          unzip -q -o "$ZIP_PATH" -d "$TMP"
+
+          # buang folder pembungkus kalau isi zip cuma 1 folder
+          if [ "$STRIP" = "true" ]; then
+            n_dirs=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | wc -l)
+            n_all=$(find "$TMP" -mindepth 1 -maxdepth 1 | wc -l)
+            if [ "$n_dirs" -eq 1 ] && [ "$n_all" -eq 1 ]; then
+              TMP="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d)"
+              echo ">> folder pembungkus dibuang"
+            fi
+          fi
+
+          # buang sampah / folder berbahaya (workflow nggak boleh ketimpa)
+          find "$TMP" -depth -type d \( -name .git -o -name .github -o -name __MACOSX \) -exec rm -rf {} +
+          find "$TMP" -name '.DS_Store' -delete
+
+          # batas GitHub: file > 100 MB ditolak
+          BIG="$(find "$TMP" -type f -size +100M)"
+          if [ -n "$BIG" ]; then echo "::error::File > 100 MB, nggak bisa di-push:"; echo "$BIG"; exit 1; fi
+
+          mkdir -p "$TARGET_DIR"
+          cp -a "$TMP"/. "$TARGET_DIR"/
+
+          # pastikan stock/recovery.img ada (dipakai workflow build)
+          REC="$(find "$TARGET_DIR" -type f -name recovery.img | head -n 1 || true)"
+          if [ -n "$REC" ] && [ "$(readlink -m "$REC")" != "$(readlink -m stock/recovery.img)" ]; then
+            mkdir -p stock && cp -f "$REC" stock/recovery.img
+            echo ">> recovery.img disalin ke stock/recovery.img (dari $REC)"
+          fi
+
+          # sha256 semua file hasil
+          ( cd "$TARGET_DIR" && find . -type f ! -name 'SHA256SUMS_tvzip.txt' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS_tvzip.txt )
+          {
+            echo '```'
+            echo "isi $TARGET_DIR:"
+            ( cd "$TARGET_DIR" && find . -type f -printf '%s\t%p\n' | sort -k2 )
+            echo; echo "sha256:"
+            cat "$TARGET_DIR/SHA256SUMS_tvzip.txt"
+            echo '```'
+          } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+      - name: Commit + push hasil
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- "$TARGET_DIR"
+          if [ -d stock ]; then git add -A -- stock; fi
+          if git diff --cached --quiet; then
+            echo "Nggak ada perubahan, skip commit."
+          else
+            git commit -m "extract $ZIP_PATH -> $TARGET_DIR ($(TZ=Asia/Jakarta date +%d%m%Y_%H%M) WIB)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
